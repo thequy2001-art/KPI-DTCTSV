@@ -13,7 +13,7 @@ window.APP_CONFIG = {
   DEPT_NAME: 'PHÒNG ĐÀO TẠO VÀ CÔNG TÁC SINH VIÊN',
   TEAM_NAME: 'TỔ CÔNG TÁC SINH VIÊN',
   APP_NAME: 'Hệ thống quản lý và phân công nhiệm vụ',
-  FOOTER_HTML: '<div class="lg2-foot">Trường Đại học Sư phạm, Đại học Huế · Phòng Đào tạo và Công tác sinh viên<br>Copyright © 2026 by <b>ThS. TRƯƠNG THẾ QUY</b></div>',
+  FOOTER_HTML: '<div class="lg2-foot">Copyright © 2026 by <b>ThS. TRƯƠNG THẾ QUY</b></div>',
   // Hai lĩnh vực trọng tâm của Tổ (việc điều hành chung chỉ hiện ở chế độ "Toàn Tổ")
   LINH_VUC: {
     ctsv: { label: 'Công tác sinh viên', short: 'CTSV', icon: '🎓', color: '#209fbd', soft: '#e3f3f7' },
