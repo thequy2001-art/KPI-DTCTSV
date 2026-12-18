@@ -11,7 +11,7 @@
   const ST = {
     xong: 'Hoàn thành', xong_tre: 'Hoàn thành trễ', dang: 'Đang thực hiện', tre: 'Quá hạn', sap_han: 'Sắp đến hạn', chua: 'Chưa đến hạn'
   };
-  const KIND = { dinh_ky: 'Định kỳ', dot_xuat: 'Đột xuất', giao_viec: 'Giao việc' };
+  const KIND = { dinh_ky: 'Định kỳ', dot_xuat: 'Đột xuất', giao_viec: 'Giao việc', ke_khai: 'Tự kê khai' };
   const APPR = { cho_duyet: 'Chờ duyệt', da_duyet: 'Đã duyệt', tu_choi: 'Từ chối', huy: 'Đã bớt' };
   const CH_ST = { cho_tt: 'Chờ Tổ trưởng duyệt', cho_ptp: 'Chờ Lãnh đạo duyệt', da_duyet: 'Đã duyệt', tu_choi: 'Không duyệt' };
   const CH_CLS = { cho_tt: 's-sap_han', cho_ptp: 's-dang', da_duyet: 's-xong', tu_choi: 's-tre' };
@@ -101,7 +101,7 @@
 
   function kpiOf(staffId, months, tasks) {
     let sw = 0, ss = 0, n = 0, ok = 0, late = 0, over = 0;
-    (tasks || live()).filter(t => t.owner_id === staffId).forEach(t => {
+    (tasks || live()).filter(t => t.owner_id === staffId && t.kind !== 'ke_khai').forEach(t => {
       const w = +t.kpi_weight > 0 ? +t.kpi_weight : 1;
       t.months.filter(m => months.includes(m)).forEach(m => {
         const sc = score(t, m); if (sc == null) return;
@@ -419,7 +419,7 @@
       <div class="small muted">Tháng ${m} · hạn ${fmt(dueDate(t, m))} · ${r ? r.percent : 0}% ${r && r.evidence_url ? '· có minh chứng' : ''}</div></div>
       ${stChip(s)}<button class="btn sm pri" data-act="prog" data-id="${t.id}" data-m="${m}">Cập nhật</button></div>`; };
     return `<div class="toolbar"><span class="b">${esc(me.full_name)}</span><span class="muted">· ${esc(unit(me.unit_id).name)}</span><span class="grow"></span>
-        <button class="btn pri" data-act="newTask" data-self="1">＋ ${isLeader() ? 'Thêm việc' : 'Đề xuất thêm việc'}</button></div>
+        ${KK ? `<button class="btn" data-act="kkNew">📝 Kê khai việc đã làm ${esc(KK.label)}</button>` : ''}<button class="btn pri" data-act="newTask" data-self="1">＋ ${isLeader() ? 'Thêm việc' : 'Đề xuất thêm việc'}</button></div>
       <div class="stats">
         <div class="stat"><div class="l">Việc trong năm</div><div class="v">${ok.length}</div></div>
         <div class="stat"><div class="l">Việc tháng ${M}</div><div class="v">${now.length}</div></div>
@@ -432,6 +432,7 @@
         <div class="card"><h2>Việc tháng ${M}/${S.year}</h2><div class="list">${now.map(t => item(t, M)).join('') || '<div class="empty">Không có việc trong tháng</div>'}</div></div>
         <div class="card"><h2>⚠️ Việc quá hạn các tháng trước</h2><div class="list">${over.map(([t, m]) => item(t, m)).join('') || '<div class="empty">Không có việc quá hạn 🎉</div>'}</div></div>
       </div>
+      ${kkCard()}
       <div class="card"><h2>Đề xuất điều chỉnh kế hoạch của tôi <span class="sp"></span><span class="small muted">Thêm · điều chỉnh · bớt việc → Tổ trưởng → Lãnh đạo duyệt</span></h2>
         <div class="list">${myCh.slice(0, 30).map(c => chCard(c, c.created_by === me.id && ['cho_tt', 'cho_ptp'].includes(c.status) ? `<button class="btn sm" data-act="chCancel" data-id="${c.id}">Rút đề xuất</button>` : '')).join('') || '<div class="empty">Chưa có đề xuất. Mở một đầu việc bên dưới để đề xuất điều chỉnh hoặc bớt, hoặc bấm “＋ Đề xuất thêm việc”.</div>'}</div></div>
       ${props.length ? `<div class="card"><h2>Đề xuất việc (theo cách cũ)</h2>${props.length ? `<table class="t resp"><thead><tr><th>Việc</th><th>Đơn vị</th><th>Trạng thái</th><th>Ghi chú duyệt</th></tr></thead><tbody>${props.map(t => `<tr class="clk" data-act="openTask" data-id="${t.id}"><td data-l="Việc">${esc(t.title)}</td><td data-l="Đơn vị">${esc(unit(t.unit_id).code)}</td><td data-l="Trạng thái">${chip('a-' + t.approval, APPR[t.approval])}</td><td data-l="Ghi chú">${esc(t.approval_note || '')}</td></tr>`).join('')}</tbody></table>` : ''}</div>` : ''}
@@ -667,7 +668,7 @@
       <label class="f"><span>Mã CV (tùy chọn)</span><input type="text" name="code" value="${esc(t.code || '')}" placeholder="VD: Q-09"></label></div>
       <div class="row2"><label class="f"><span>Tên đầu việc *</span><input type="text" name="title" required value="${esc(t.title || '')}"></label>
       <label class="f"><span>Lĩnh vực</span><select name="linh_vuc">${Object.keys(LV).map(k => opt(k, LV[k].icon + ' ' + LV[k].label, t.title ? lvOf(t) : (S.lv || 'ctsv'))).join('')}</select></label></div>
-      <div class="row3"><label class="f"><span>Loại việc</span><select name="kind">${Object.entries(KIND).filter(([k]) => isLeader() || k !== 'giao_viec' || t.kind === 'giao_viec').map(([k, v]) => opt(k, v, t.kind)).join('')}</select></label>
+      <div class="row3"><label class="f"><span>Loại việc</span><select name="kind">${Object.entries(KIND).filter(([k]) => k !== 'ke_khai' && (isLeader() || k !== 'giao_viec' || t.kind === 'giao_viec')).map(([k, v]) => opt(k, v, t.kind)).join('')}</select></label>
       <label class="f"><span>Mức độ quan trọng</span><select name="level">${[1, 2, 3].map(l => opt(l, LEVEL[l], t.level)).join('')}</select></label>
       <label class="f"><span>Tỷ trọng KPI${mgr0 ? '' : ' đề xuất'} (%)</span><input type="number" name="kpi_weight" min="0" max="100" value="${t.kpi_weight || 0}"></label></div>
       <div id="whenDate" class="row2"><label class="f"><span>Hạn hoàn thành *</span><input type="date" name="due_date" value="${dueISO}"></label><div class="small muted" style="align-self:center">Việc đột xuất: chọn một ngày hạn cụ thể.</div></div>
@@ -883,6 +884,74 @@
       });
   }
 
+  // =================== TỰ KÊ KHAI VIỆC ĐÃ LÀM (trước phân công VTVL) ===================
+  const KK = C.KE_KHAI || null;
+  const KK_RES = { xong: 'Đã hoàn thành', dang: 'Đang thực hiện', chua: 'Chưa hoàn thành' };
+  const myKK = (ownerId) => db.tasks.filter(t => t.kind === 'ke_khai' && t.owner_id === (ownerId || me.id)).sort((a, b) => (a.months[0] || 0) - (b.months[0] || 0) || a.title.localeCompare(b.title));
+  function kkForm(t) {
+    if (!KK) return;
+    const isNew = !t, last = t ? Math.max(...t.months) : null, r0 = t ? rec(t, last) : null;
+    const res0 = r0 ? r0.status : 'xong';
+    const endOf = m => iso(new Date(KK.year, m, 0));
+    modal(isNew ? `📝 Kê khai việc đã làm – ${esc(KK.label)}` : 'Sửa việc tự kê khai', `
+      <div class="note small" style="margin-bottom:12px">Kê khai các việc anh/chị <b>đã thực hiện từ ${esc(KK.label)}</b> (năm học ${KK.year}–${KK.year + 1}, trước khi phân công vị trí việc làm). Việc kê khai được đưa vào <b>báo cáo giao ban, học kỳ, năm học</b>; không tính vào điểm KPI.</div>
+      <form id="kf">
+        <label class="f"><span>Tên công việc *</span><input type="text" name="title" required value="${esc(t ? t.title : '')}" placeholder="VD: Tổ chức Tuần sinh hoạt công dân – sinh viên khóa 2026"></label>
+        <div class="row2"><label class="f"><span>Lĩnh vực</span><select name="linh_vuc">${['ctsv', 'ts', 'chung'].map(k => opt(k, LV[k].label, t ? lvOf(t) : 'ctsv')).join('')}</select></label>
+        <div class="f"><span>Tháng thực hiện *</span><div class="kk-ms">${KK.months.map(m => `<label><input type="checkbox" name="m" value="${m}" ${t && t.months.includes(m) ? 'checked' : ''}> T${m}</label>`).join('')}</div></div></div>
+        <div class="row3"><label class="f"><span>Kết quả</span><select name="res">${Object.entries(KK_RES).map(([k, v]) => opt(k, v, res0)).join('')}</select></label>
+        <label class="f"><span>Ngày hoàn thành</span><input type="date" name="done" value="${esc(r0 && r0.done_date || '')}" min="${KK.year}-${String(KK.months[0]).padStart(2, '0')}-01" max="${endOf(KK.months[KK.months.length - 1])}"></label>
+        <label class="f"><span>Link minh chứng</span><input type="url" name="ev" placeholder="https://" value="${esc(r0 && r0.evidence_url || '')}"></label></div>
+        <label class="f"><span>Sản phẩm / kết quả cụ thể</span><textarea name="output" rows="2" placeholder="Quyết định, kế hoạch, báo cáo, danh sách…">${esc(t ? t.output || '' : '')}</textarea></label>
+        <label class="f"><span>Cán bộ / đơn vị phối hợp</span><input type="text" name="collab" value="${esc(t ? t.collaborators || '' : '')}"></label>
+        <label class="f"><span>Lý do chưa hoàn thành / hướng khắc phục / ghi chú</span><textarea name="note" rows="2">${esc(r0 && r0.note || '')}</textarea></label>
+      </form>`,
+      `${t && Perm.canDeleteTask(me, t, db) ? `<button class="btn danger" id="kDel">Xóa</button>` : ''}<span class="grow"></span><button class="btn" data-act="close">Hủy</button>${isNew ? '<button class="btn" id="kMore">Lưu & kê khai tiếp</button>' : ''}<button class="btn pri" id="kSave">Lưu</button>`, box => {
+        const f = box.querySelector('#kf');
+        const save = async more => {
+          const months = [...f.querySelectorAll('[name=m]:checked')].map(x => +x.value).sort((a, b) => a - b);
+          if (!f.title.value.trim()) return toast('Nhập tên công việc', true);
+          if (!months.length) return toast('Chọn ít nhất một tháng thực hiện', true);
+          const res = f.res.value, lastM = months[months.length - 1];
+          let done = f.done.value || null;
+          if (res === 'xong') { if (!done || done > endOf(lastM)) done = endOf(lastM); }
+          const o = Object.assign({}, t || {}, {
+            year: KK.year, unit_id: t ? t.unit_id : (me.unit_id || (db.units[0] || {}).id), owner_id: t ? t.owner_id : me.id, kind: 'ke_khai', code: 'KK',
+            title: f.title.value.trim(), linh_vuc: f.linh_vuc.value, months, due_day: 31, level: 3, kpi_weight: 0, qd_codes: t ? t.qd_codes || [] : [],
+            output: f.output.value.trim() || null, collaborators: f.collab.value.trim() || null, approval: 'da_duyet',
+            description: t ? t.description : 'Việc tự kê khai (thực hiện trước khi phân công vị trí việc làm)'
+          });
+          try {
+            const saved = await store.upsertTask(o);
+            const id = (saved && saved.id) || o.id;
+            for (const m of months) {
+              const isLast = m === lastM;
+              const st = res === 'xong' ? 'xong' : (isLast ? res : 'xong');
+              await store.upsertProgress({ task_id: id, year: KK.year, month: m, status: st, percent: st === 'xong' ? 100 : (st === 'dang' ? 50 : 0),
+                done_date: st === 'xong' ? (isLast ? done : endOf(m)) : null, evidence_url: isLast ? (f.ev.value.trim() || null) : null,
+                note: isLast ? (f.note.value.trim() || null) : null });
+            }
+            toast(isNew ? 'Đã ghi nhận việc kê khai' : 'Đã cập nhật'); RP = null; await reload();
+            if (more) kkForm(); else closeModal();
+          } catch (e) { console.error(e); toast(e.message || String(e), true); }
+        };
+        box.querySelector('#kSave').onclick = () => save(false);
+        const mo = box.querySelector('#kMore'); if (mo) mo.onclick = () => save(true);
+        const de = box.querySelector('#kDel'); if (de) de.onclick = () => { if (confirm('Xóa việc tự kê khai này?')) { closeModal(); RP = null; act(() => store.deleteTask(t.id), 'Đã xóa'); } };
+      });
+  }
+  function kkCard(ownerId) {
+    if (!KK) return '';
+    const list = myKK(ownerId);
+    return `<div class="card kk-card"><h2>📝 Việc tự kê khai ${esc(KK.label)} <span class="small muted">(năm học ${KK.year}–${KK.year + 1}, trước phân công vị trí việc làm)</span><span class="sp"></span>
+      ${!ownerId || ownerId === me.id ? `<button class="btn pri sm" data-act="kkNew">＋ Kê khai việc đã làm</button>` : ''}</h2>
+      ${list.length ? `<table class="t resp"><thead><tr><th>Công việc</th><th>Lĩnh vực</th><th>Tháng</th><th>Kết quả</th><th>Sản phẩm</th></tr></thead><tbody>${list.map(t => {
+        const lm = Math.max(...t.months), r = rec(t, lm), s = r ? r.status : 'chua';
+        return `<tr class="clk" data-act="kkEdit" data-id="${t.id}"><td data-l="Công việc">${esc(t.title)}</td><td data-l="Lĩnh vực">${lvChip(t)}</td><td data-l="Tháng">${t.months.map(m => 'T' + m).join(', ')}</td>
+          <td data-l="Kết quả">${chip(s === 'xong' ? 's-xong' : s === 'dang' ? 's-dang' : 's-tre', KK_RES[s] || s)}</td><td data-l="Sản phẩm" class="small">${esc(t.output || '')}</td></tr>`; }).join('')}</tbody></table>`
+        : `<div class="empty">Chưa kê khai việc nào. Bấm “＋ Kê khai việc đã làm” để ghi lại các việc đã thực hiện từ ${esc(KK.label)} – dùng cho báo cáo giao ban T9–10, T11–12, học kỳ I và năm học.</div>`}</div>`;
+  }
+
   // =================== BÁO CÁO GIAO BAN ĐỊNH KỲ ===================
   const R = window.REPORT;
   const RST = { xong: 'Hoàn thành', tx: 'Thường xuyên', dang: 'Đang thực hiện', chua: 'Chưa hoàn thành' };
@@ -896,11 +965,18 @@
     const us = new Set(visUnits().map(u => u.id).concat(me.unit_id ? [me.unit_id] : []));
     return db.staff.filter(s => s.active && (s.id === me.id || us.has(s.unit_id)) && db.tasks.some(t => t.owner_id === s.id && t.approval === 'da_duyet'));
   };
-  function rpDefaultPeriod(type) {
+  // Các kỳ báo cáo: từ đầu năm học có việc kê khai (T8/2026) đến hết năm kế hoạch lớn nhất
+  function rpPeriods(type) {
+    const ys = db.tasks.map(t => t.year).concat([S.year, C.DEFAULT_YEAR]);
+    const y0 = KK ? KK.year : Math.min(...ys), m0 = KK ? KK.months[0] : 1, y1 = Math.max(...ys);
+    const out = []; let p = R.of(type, y0, m0);
+    while (p.y < y1 || (p.y === y1 && p.m <= 12)) { out.push(p); p = R.next(p); }
+    return out;
+  }
+  function rpDefaultPeriod(type, list) {
     const d = new Date(today().getTime() - 15 * DAY);
-    let y = d.getFullYear(), m = d.getMonth() + 1;
-    if (y < S.year) { y = S.year; m = 1; } else if (y > S.year) { y = S.year; m = 12; }
-    return R.of(type, y, m);
+    const p = R.of(type, d.getFullYear(), d.getMonth() + 1);
+    return list.find(x => x.key === p.key) || (p.y < list[0].y ? list[0] : list[list.length - 1]);
   }
   const findReport = (kind, pkey, id) => (db.reports || []).find(r => r.kind === kind && r.pkey === pkey && (kind === 'to' ? r.unit_id === id : r.staff_id === id));
   const natCode = (a, b) => String(a.t.code || '').localeCompare(String(b.t.code || ''), 'vi', { numeric: true });
@@ -918,6 +994,7 @@
     let st = 'dang';
     if (sts.every(s => s === 'xong' || s === 'xong_tre')) st = (t.months || []).length >= 10 ? 'tx' : 'xong';
     else if (sts.some(s => s === 'tre')) st = 'chua';
+    if (t.kind === 'ke_khai') { const ps = tm.map(x => (rec(t, x.m) || {}).status || 'chua'); st = ps.every(v => v === 'xong') ? 'xong' : ps.includes('dang') ? 'dang' : 'chua'; }
     const notes = st === 'xong' || st === 'tx' ? [] : tm.map(x => rec(t, x.m)).filter(r => r && r.note).map(r => r.note.trim());
     const last = tm[tm.length - 1];
     return { key: t.id, task_id: t.id, code: t.code, inc: true, title: t.title, owner: dc(t.owner_id), owner_id: t.owner_id,
@@ -976,8 +1053,8 @@
     S.rp = S.rp || { kind: 'ca_nhan', type: '2t', pkey: null, who: me.id, unit: (tu.find(u => u.id === me.unit_id) || tu[0] || {}).id };
     const st = S.rp;
     if (st.kind === 'to' && !tu.length) st.kind = 'ca_nhan';
-    const plist = R.listFor(st.type, S.year);
-    if (!st.pkey || !plist.some(p => p.key === st.pkey)) st.pkey = rpDefaultPeriod(st.type).key;
+    const plist = rpPeriods(st.type);
+    if (!st.pkey || !plist.some(p => p.key === st.pkey)) st.pkey = rpDefaultPeriod(st.type, plist).key;
     const people = rpStaffList(); if (!people.some(s => s.id === st.who)) st.who = me.id;
     const id = st.kind === 'to' ? st.unit : st.who;
     if (!RP || RP.kind !== st.kind || RP.pkey !== st.pkey || RP.id !== id || RP._v !== S.rpV) { RP = buildReport(st.kind, st.pkey, id); RP._v = S.rpV; }
@@ -1024,6 +1101,7 @@
         <h3>${esc(H.H1)}</h3>
         <div class="scroll rp-scroll"><table class="t rp-tbl"><thead>${doneHead}</thead><tbody>${doneRows || `<tr><td colspan="9" class="empty">Không có đầu việc trong kỳ</td></tr>`}</tbody></table></div>
         ${canEdit ? `<button class="btn sm" data-radd="done">＋ Thêm việc phát sinh</button>` : ''}
+        ${KK && !team && id === me.id && R.months(p).some(x => x.y === KK.year && KK.months.includes(x.m)) ? `<button class="btn sm pri" data-act="kkNew">📝 Kê khai việc đã làm ${esc(KK.label)}</button> <span class="small muted">Việc kê khai được tự động đưa vào báo cáo này.</span>` : ''}
         <h3>${esc(H.H2)}</h3>
         <div class="scroll rp-scroll"><table class="t rp-tbl"><thead>${nextHead}</thead><tbody>${nextRows || `<tr><td colspan="8" class="empty">Chưa có đầu việc trong kỳ tới</td></tr>`}</tbody></table></div>
         ${canEdit ? `<button class="btn sm" data-radd="next">＋ Thêm nhiệm vụ</button>` : ''}
@@ -1136,7 +1214,9 @@
       case 'cell': { const t = db.tasks.find(x => x.id === id); Perm.canUpdateProgress(me, t, db) ? openProg(id, m) : openTask(id, m, 'prog'); break; }
       case 'remind': remindForm(id, m || curMonth()); break;
       case 'newTask': openTaskForm(null, el.dataset.self === '1'); break;
-      case 'editTask': openTaskForm(Object.assign({}, db.tasks.find(x => x.id === id))); break;
+      case 'editTask': { const t0 = db.tasks.find(x => x.id === id); t0 && t0.kind === 'ke_khai' ? kkForm(t0) : openTaskForm(Object.assign({}, t0)); break; }
+      case 'kkNew': kkForm(); break;
+      case 'kkEdit': { const t0 = db.tasks.find(x => x.id === id); if (t0 && Perm.canEditTask(me, t0, db)) kkForm(t0); else openTask(id, null, 'prog'); break; }
       case 'delTask': if (confirm('Xóa đầu việc này cùng toàn bộ tiến độ?')) { closeModal(); act(() => store.deleteTask(id), 'Đã xóa'); } break;
       case 'approve': { const t = db.tasks.find(x => x.id === id); closeModal();
         act(async () => { await store.upsertTask(Object.assign({}, t, { approval: 'da_duyet', approval_note: null, kpi_weight: +t.kpi_weight || 5 })); await notifyDecision(t, true); }, 'Đã duyệt và thông báo cho cán bộ'); break; }
@@ -1187,7 +1267,7 @@
     db = await store.load(); indexProgress();
     me = store.me();
     if (S._for !== me.id) { S._for = me.id; S.dashUnit = me.role === 'pho_truong_phong' ? ((Perm.managedUnits(me, db)[0] || {}).id || '') : ''; S.f.unit = ''; S.f.owner = ''; }
-    const years = [...new Set(db.tasks.map(t => t.year).concat([S.year, C.DEFAULT_YEAR]))].sort();
+    const years = [...new Set(db.tasks.map(t => t.year).concat([S.year, C.DEFAULT_YEAR], KK ? [KK.year] : []))].sort();
     $('#yearSel').innerHTML = years.map(y => opt(y, 'Năm ' + y, S.year)).join('');
     $('#who').innerHTML = `<div class="av">${initials(me.full_name)}</div><div class="nm"><b>${esc(me.full_name)}</b><small>${esc(ROLE_LABEL[me.role])}</small></div>`;
     const db2 = $('#demoBar');

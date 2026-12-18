@@ -19,7 +19,12 @@
     // TP & Phó TP xem được bức tranh toàn Phòng (chỉ xem); Tổ trưởng xem toàn Tổ
     seesUnit(u, unitId, db) { return Perm.manages(u, unitId, db) || u.role === 'pho_truong_phong' || (u.role === 'to_truong' && u.unit_id === unitId); },
     seesTask(u, t, db) { return Perm.seesUnit(u, t.unit_id, db) || t.owner_id === u.id || t.created_by === u.id; },
-    canEditTask(u, t, db) { return Perm.manages(u, t.unit_id, db) || (t.created_by === u.id && t.approval === 'cho_duyet'); },
+    canEditTask(u, t, db) { return Perm.manages(u, t.unit_id, db) || (t.created_by === u.id && t.approval === 'cho_duyet') || (t.kind === 'ke_khai' && t.owner_id === u.id && t.created_by === u.id); },
+    // Việc tự kê khai (đã làm trước khi phân công): đúng giai đoạn cấu hình, của chính cán bộ => không cần duyệt
+    isSelfDecl(u, t) {
+      const K = (typeof window !== 'undefined' && window.APP_CONFIG || {}).KE_KHAI;
+      return !!K && !!u && t.kind === 'ke_khai' && t.owner_id === u.id && +t.year === K.year && Array.isArray(t.months) && t.months.length > 0 && t.months.every(m => K.months.includes(+m));
+    },
     canDeleteTask(u, t, db) { return Perm.canEditTask(u, t, db); },
     canApprove(u, t, db) { return Perm.manages(u, t.unit_id, db); },
     canUpdateProgress(u, t, db) { return t.owner_id === u.id || Perm.manages(u, t.unit_id, db); },
@@ -96,14 +101,16 @@
       const mgr = Perm.manages(u, t.unit_id, ctx);
       if (old) {
         if (!Perm.canEditTask(u, old, ctx)) this._deny();
-        if (!mgr) { t.approval = 'cho_duyet'; t.approved_by = null; t.unit_id = old.unit_id; t.created_by = old.created_by; }
+        if (!mgr && old.kind === 'ke_khai' && Perm.isSelfDecl(u, t)) { t.approval = 'da_duyet'; t.approved_by = null; t.unit_id = old.unit_id; t.created_by = old.created_by; }
+        else if (!mgr) { if (t.kind === 'ke_khai') this._deny('Việc tự kê khai chỉ thuộc giai đoạn ' + ((window.APP_CONFIG || {}).KE_KHAI || {}).label); t.approval = 'cho_duyet'; t.approved_by = null; t.unit_id = old.unit_id; t.created_by = old.created_by; }
         else if (t.approval === 'da_duyet' && old.approval !== 'da_duyet') t.approved_by = u.id;
         Object.assign(old, t, { updated_at: new Date().toISOString() });
       } else {
         if (!Perm.canCreateIn(u, t.unit_id, ctx)) this._deny();
         if (u.role === 'can_bo' && t.owner_id !== u.id) this._deny('Cán bộ chỉ đề xuất việc cho chính mình');
         t.id = t.id || uuid(); t.created_by = u.id; t.created_at = new Date().toISOString();
-        if (!mgr) { t.approval = 'cho_duyet'; t.approved_by = null; }
+        if (!mgr && t.kind === 'ke_khai') { if (!Perm.isSelfDecl(u, t)) this._deny('Việc tự kê khai chỉ thuộc giai đoạn ' + ((window.APP_CONFIG || {}).KE_KHAI || {}).label); t.approval = 'da_duyet'; t.approved_by = null; }
+        else if (!mgr) { t.approval = 'cho_duyet'; t.approved_by = null; }
         else if (t.approval === 'da_duyet') t.approved_by = u.id;
         this.all.tasks.push(t);
       }

@@ -14,6 +14,8 @@ window.APP_CONFIG = {
   TEAM_NAME: 'TỔ CÔNG TÁC SINH VIÊN',
   TEAM_SHORT: 'Tổ CTSV',            // dùng trong tiêu đề báo cáo giao ban
   HK1_START_MONTH: 8,              // học kỳ I / năm học bắt đầu từ tháng 8
+  // Giai đoạn cán bộ TỰ KÊ KHAI việc đã làm (năm học 2026–2027, trước khi phân công vị trí việc làm)
+  KE_KHAI: { year: 2026, months: [8, 9, 10, 11, 12], label: 'T8–T12/2026' },
   APP_NAME: 'Hệ thống quản lý và phân công nhiệm vụ',
   FOOTER_HTML: '<div class="lg2-foot">Copyright © 2026 by <b>ThS. TRƯƠNG THẾ QUY</b></div>',
   // Hai lĩnh vực trọng tâm của Tổ (việc điều hành chung chỉ hiện ở chế độ "Toàn Tổ")
