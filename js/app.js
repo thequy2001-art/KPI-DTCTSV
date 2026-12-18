@@ -960,7 +960,7 @@
       <div class="lg2-head"><h1>HỆ THỐNG QUẢN LÝ VÀ PHÂN CÔNG NHIỆM VỤ</h1><h2>${esc(C.SCHOOL_NAME.toUpperCase())}</h2></div>
       <div class="lg2-card">
         <img class="lg2-logo" src="img/logo.png" alt="Logo Trường Đại học Sư phạm, Đại học Huế">
-        <div class="lg2-t">Tổ Công tác sinh viên <span>${S.year}</span></div>
+        <div class="lg2-t">Tổ Công tác sinh viên</div>
         <div class="lg2-s">${esc(C.DEPT_NAME)}</div>
         <div class="lg2-lv"><span class="chip lvc lv-ctsv">🎓 Công tác sinh viên</span><span class="chip lvc lv-ts">📣 Tuyển sinh</span></div>
         <section class="lg2-panel">${panel}</section>
