@@ -12,6 +12,8 @@ window.APP_CONFIG = {
   ORG_NAME: 'Tổ Công tác sinh viên – Phòng Đào tạo và Công tác sinh viên',
   DEPT_NAME: 'PHÒNG ĐÀO TẠO VÀ CÔNG TÁC SINH VIÊN',
   TEAM_NAME: 'TỔ CÔNG TÁC SINH VIÊN',
+  TEAM_SHORT: 'Tổ CTSV',            // dùng trong tiêu đề báo cáo giao ban
+  HK1_START_MONTH: 8,              // học kỳ I / năm học bắt đầu từ tháng 8
   APP_NAME: 'Hệ thống quản lý và phân công nhiệm vụ',
   FOOTER_HTML: '<div class="lg2-foot">Copyright © 2026 by <b>ThS. TRƯƠNG THẾ QUY</b></div>',
   // Hai lĩnh vực trọng tâm của Tổ (việc điều hành chung chỉ hiện ở chế độ "Toàn Tổ")

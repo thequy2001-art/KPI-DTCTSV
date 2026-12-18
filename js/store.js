@@ -37,6 +37,10 @@
       return false;
     },
     seesChange(u, c, db) { return c.created_by === u.id || c.owner_id === u.id || Perm.seesUnit(u, c.unit_id, db); },
+    // ---- Báo cáo giao ban định kỳ (cá nhân / Tổ) ----
+    canTeamReport(u, unitId, db) { return !!u && (Perm.manages(u, unitId, db) || u.role === 'pho_truong_phong' || (u.role === 'to_truong' && u.unit_id === unitId)); },
+    seesReport(u, r, db) { return !!u && (r.staff_id === u.id || Perm.seesUnit(u, r.unit_id, db)); },
+    canEditReport(u, r, db) { return !!u && (r.kind === 'to' ? Perm.canTeamReport(u, r.unit_id, db) : (r.staff_id === u.id || Perm.manages(u, r.unit_id, db))); },
     isLeader(u) { return u && ['truong_phong', 'pho_truong_phong'].includes(u.role); },
     canManageStaff(u) { return u && u.role === 'truong_phong'; },
     managedUnits(u, db) { return db.units.filter(x => Perm.manages(u, x.id, db)); },
@@ -60,11 +64,11 @@
       this.all = raw ? JSON.parse(raw) : null;
       // Dữ liệu khởi tạo thay đổi (phiên bản mới) => nạp lại dữ liệu demo gốc
       if (!this.all || this.all.seedVersion !== window.SEED.version) { this.all = this._fresh(); localStorage.removeItem(this.SKEY); this._save(); }
-      this.all.changes = this.all.changes || [];
+      this.all.changes = this.all.changes || []; this.all.reports = this.all.reports || [];
     }
     _fresh() {
       const s = clone(window.SEED);
-      return { seedVersion: s.version, units: s.units, staff: s.staff, tasks: s.tasks, duties: s.duties, progress: [], reminders: [], changes: [], settings: { fakeToday: null } };
+      return { seedVersion: s.version, units: s.units, staff: s.staff, tasks: s.tasks, duties: s.duties, progress: [], reminders: [], changes: [], reports: [], settings: { fakeToday: null } };
     }
     _save() { localStorage.setItem(this.KEY, JSON.stringify(this.all)); }
     reset() { localStorage.removeItem(this.KEY); localStorage.removeItem(this.SKEY); }
@@ -81,6 +85,7 @@
         progress: a.progress.filter(p => ids.has(p.task_id)),
         reminders: a.reminders.filter(r => r.to_id === u.id || r.from_id === u.id || ids.has(r.task_id)),
         changes: (a.changes || []).filter(c => Perm.seesChange(u, c, a)),
+        reports: (a.reports || []).filter(r => Perm.seesReport(u, r, a)),
         settings: a.settings
       });
     }
@@ -156,6 +161,34 @@
       if (r && r.to_id === this.me().id) { r.is_read = true; this._save(); }
     }
     async setSetting(k, v) { this.all.settings[k] = v; this._save(); }
+
+    // ---------- Báo cáo giao ban (cá nhân / Tổ) ----------
+    async upsertReport(r) {
+      const u = this.me(), a = this.all; a.reports = a.reports || [];
+      r.kind = r.kind === 'to' ? 'to' : 'ca_nhan';
+      if (r.kind === 'ca_nhan') {
+        const s = a.staff.find(x => x.id === r.staff_id); if (!s) this._deny('Không tìm thấy cán bộ');
+        r.unit_id = s.unit_id;
+      } else {
+        if (!a.units.some(x => x.id === r.unit_id)) this._deny('Không tìm thấy đơn vị');
+        r.staff_id = u.id;
+      }
+      if (!Perm.canEditReport(u, r, a)) this._deny();
+      const old = a.reports.find(x => x.kind === r.kind && x.pkey === r.pkey && (r.kind === 'to' ? x.unit_id === r.unit_id : x.staff_id === r.staff_id));
+      const nowS = new Date().toISOString();
+      if (old) {
+        if (!Perm.canEditReport(u, old, a)) this._deny();
+        Object.assign(old, { status: r.status, data: r.data, staff_id: r.staff_id, updated_by: u.id, updated_at: nowS });
+        this._save(); return clone(old);
+      }
+      const n = { id: uuid(), kind: r.kind, pkey: r.pkey, staff_id: r.staff_id, unit_id: r.unit_id, status: r.status, data: r.data, updated_by: u.id, created_at: nowS, updated_at: nowS };
+      a.reports.push(n); this._save(); return clone(n);
+    }
+    async deleteReport(id) {
+      const u = this.me(), a = this.all, r = (a.reports || []).find(x => x.id === id);
+      if (!r || !Perm.canEditReport(u, r, a)) this._deny();
+      a.reports = a.reports.filter(x => x.id !== id); this._save();
+    }
 
     // ---------- Đề xuất điều chỉnh kế hoạch ----------
     _notify(toIds, msg, c) {
@@ -278,9 +311,11 @@
       return out;
     }
     async load() {
-      const [units, staff, tasks, progress, reminders, duties] = await Promise.all([
-        this._all('units'), this._all('staff'), this._all('tasks'), this._all('progress'), this._all('reminders'), this._all('qd_duties', 'sort')]);
-      return { units, staff, tasks, progress, reminders, duties, changes: [], settings: {} };
+      const [units, staff, tasks, progress, reminders, duties, reports] = await Promise.all([
+        this._all('units'), this._all('staff'), this._all('tasks'), this._all('progress'), this._all('reminders'), this._all('qd_duties', 'sort'),
+        this._all('reports').catch(e => { console.warn('Bảng reports chưa có – hãy chạy supabase/migrate_reports.sql', e); return []; })]);
+      this._staffCache = staff;
+      return { units, staff, tasks, progress, reminders, duties, reports, changes: [], settings: {} };
     }
     _chk(r) { if (r.error) throw new Error(r.error.message); return r.data; }
     async upsertTask(t) {
@@ -304,6 +339,16 @@
     async addReminder(r) { r.from_id = this.me().id; this._chk(await this.sb.from('reminders').insert(r)); }
     async markRead(id) { this._chk(await this.sb.from('reminders').update({ is_read: true }).eq('id', id)); }
     async setSetting() { }
+    async upsertReport(r) {
+      const kind = r.kind === 'to' ? 'to' : 'ca_nhan';
+      const row = { kind, pkey: r.pkey, staff_id: kind === 'to' ? this.me().id : r.staff_id, unit_id: r.unit_id || null, status: r.status === 'da_gui' ? 'da_gui' : 'nhap', data: r.data || {} };
+      if (kind === 'ca_nhan') { const s = (this._staffCache || []).find(x => x.id === r.staff_id); if (s) row.unit_id = s.unit_id; }
+      row.scope_key = kind === 'to' ? `to|${row.pkey}|${row.unit_id}` : `cn|${row.pkey}|${row.staff_id}`;
+      const res = await this.sb.from('reports').upsert(row, { onConflict: 'scope_key' }).select().single();
+      if (res.error && /reports/.test(res.error.message) && /exist|schema cache/i.test(res.error.message)) throw new Error('Chưa tạo bảng báo cáo trên Supabase – Quản trị viên chạy tệp supabase/migrate_reports.sql');
+      return this._chk(res);
+    }
+    async deleteReport(id) { this._chk(await this.sb.from('reports').delete().eq('id', id)); }
     async addChange() { throw new Error('Đề xuất điều chỉnh kế hoạch chưa hỗ trợ ở chế độ Supabase – hãy dùng máy chủ nội bộ'); }
     async reviewChange() { return this.addChange(); }
     async cancelChange() { return this.addChange(); }
@@ -353,6 +398,8 @@
     addChange(c) { return this.call('addChange', c); }
     reviewChange(id, ok, note, patch) { return this.call('reviewChange', id, ok, note, patch); }
     cancelChange(id) { return this.call('cancelChange', id); }
+    upsertReport(r) { return this.call('upsertReport', r); }
+    deleteReport(id) { return this.call('deleteReport', id); }
     async updatePassword(pw, oldPw) { this._me = await this.call('changePassword', oldPw, pw); }
     async setSetting() { }
   }

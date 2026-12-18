@@ -141,6 +141,7 @@
     ['thang-tuan', '📅', 'Theo tháng / tuần', () => true],
     ['cua-toi', '✅', 'Việc của tôi', () => true],
     ['duyet', '📝', 'Giao việc & duyệt', () => me.role !== 'can_bo'],
+    ['bao-cao', '🗒️', 'Báo cáo giao ban', () => true],
     ['kpi', '🏆', 'Đánh giá KPI', () => true],
     ['qd', '📘', 'Đối chiếu QĐ 3269', () => true],
     ['nhac', '🔔', 'Nhắc việc', () => true],
@@ -150,7 +151,7 @@
   const VIEWS = {};
   const PH_COLOR = ['butter', 'sage', 'coral', 'sky', 'pink', 'lilac'];
   const PH_EYEBROW = { 'tong-quan': 'BỨC TRANH TOÀN CẢNH', 'dieu-phoi': 'HỆ THỐNG QUẢN LÝ VÀ PHÂN CÔNG NHIỆM VỤ', 'ke-hoach': 'TỪNG THÁNG MỘT', 'thang-tuan': 'NHỊP LÀM VIỆC', 'cua-toi': 'CÔNG VIỆC CÁ NHÂN',
-    'duyet': 'GIAO VIỆC · ĐỀ XUẤT', 'kpi': 'ĐÁNH GIÁ HIỆU QUẢ', 'qd': 'QĐ 3269/QĐ-ĐHSP', 'nhac': 'ĐÔN ĐỐC · NHẮC NHỞ', 'can-bo': 'QUẢN TRỊ HỆ THỐNG', 'huong-dan': 'QUY TẮC CHẤM ĐIỂM' };
+    'duyet': 'GIAO VIỆC · ĐỀ XUẤT', 'kpi': 'ĐÁNH GIÁ HIỆU QUẢ', 'bao-cao': 'BÁO CÁO ĐỊNH KỲ', 'qd': 'QĐ 3269/QĐ-ĐHSP', 'nhac': 'ĐÔN ĐỐC · NHẮC NHỞ', 'can-bo': 'QUẢN TRỊ HỆ THỐNG', 'huong-dan': 'QUY TẮC CHẤM ĐIỂM' };
   function route() {
     let v = (location.hash || '').replace('#/', '');
     const ok = NAV.find(n => n[0] === v && n[3]());
@@ -880,6 +881,245 @@
           box.querySelector('#reset').onclick = () => { if (confirm('Xóa toàn bộ dữ liệu demo và khôi phục dữ liệu gốc?')) { store.reset(); location.reload(); } };
         } else box.querySelector('#pwOk').onclick = () => { const v = box.querySelector('#npw').value, o = box.querySelector('#opw'); if (v.length < pwMin()) return toast(`Mật khẩu tối thiểu ${pwMin()} ký tự`, true); act(() => store.updatePassword(v, o ? o.value : undefined), 'Đã đổi mật khẩu'); };
       });
+  }
+
+  // =================== BÁO CÁO GIAO BAN ĐỊNH KỲ ===================
+  const R = window.REPORT;
+  const RST = { xong: 'Hoàn thành', tx: 'Thường xuyên', dang: 'Đang thực hiện', chua: 'Chưa hoàn thành' };
+  const RP_ST = { nhap: 'Bản nháp', da_gui: 'Đã gửi' };
+  let RP = null;                                   // báo cáo đang soạn (bản làm việc trên màn hình)
+  const givenName = n => (n || '').trim().split(/\s+/).slice(-1)[0] || '';
+  const dc = id => { const s = staff(id); return s.id ? 'Đ/c ' + givenName(s.full_name) : ''; };
+  const teamUnits = () => db.units.filter(u => Perm.canTeamReport(me, u.id, db));
+  const rpStaffList = () => {
+    if (me.role === 'can_bo') return [me];
+    const us = new Set(visUnits().map(u => u.id).concat(me.unit_id ? [me.unit_id] : []));
+    return db.staff.filter(s => s.active && (s.id === me.id || us.has(s.unit_id)) && db.tasks.some(t => t.owner_id === s.id && t.approval === 'da_duyet'));
+  };
+  function rpDefaultPeriod(type) {
+    const d = new Date(today().getTime() - 15 * DAY);
+    let y = d.getFullYear(), m = d.getMonth() + 1;
+    if (y < S.year) { y = S.year; m = 1; } else if (y > S.year) { y = S.year; m = 12; }
+    return R.of(type, y, m);
+  }
+  const findReport = (kind, pkey, id) => (db.reports || []).find(r => r.kind === kind && r.pkey === pkey && (kind === 'to' ? r.unit_id === id : r.staff_id === id));
+  const natCode = (a, b) => String(a.t.code || '').localeCompare(String(b.t.code || ''), 'vi', { numeric: true });
+  function tasksIn(p, pick) {
+    const ms = R.months(p), out = [];
+    db.tasks.filter(t => t.approval === 'da_duyet' && pick(t)).forEach(t => {
+      const tm = ms.filter(x => x.y === t.year && (t.months || []).includes(x.m));
+      if (tm.length) out.push({ t, tm });
+    });
+    const lvO = { ctsv: 0, ts: 1, chung: 2 };
+    return out.sort((a, b) => (lvO[lvOf(a.t)] - lvO[lvOf(b.t)]) || natCode(a, b));
+  }
+  function doneRow({ t, tm }) {
+    const sts = tm.map(x => status(t, x.m));
+    let st = 'dang';
+    if (sts.every(s => s === 'xong' || s === 'xong_tre')) st = (t.months || []).length >= 10 ? 'tx' : 'xong';
+    else if (sts.some(s => s === 'tre')) st = 'chua';
+    const notes = st === 'xong' || st === 'tx' ? [] : tm.map(x => rec(t, x.m)).filter(r => r && r.note).map(r => r.note.trim());
+    const last = tm[tm.length - 1];
+    return { key: t.id, task_id: t.id, code: t.code, inc: true, title: t.title, owner: dc(t.owner_id), owner_id: t.owner_id,
+      time: `${fmt(new Date(tm[0].y, tm[0].m - 1, 1))} - ${fmt(dueDate(t, last.m))}`, st, reason: [...new Set(notes)].join('; '), fix: '' };
+  }
+  function nextRow({ t, tm }) {
+    const last = tm[tm.length - 1];
+    return { key: t.id, task_id: t.id, code: t.code, inc: true, title: t.title, owner: dc(t.owner_id), owner_id: t.owner_id,
+      start: fmt(new Date(tm[0].y, tm[0].m - 1, 1)), end: fmt(dueDate(t, last.m)), product: t.output || '', collab: t.collaborators || '' };
+  }
+  // Ghép: dữ liệu tự động từ kế hoạch & tiến độ  ⟵  báo cáo cá nhân của cán bộ (khi lập báo cáo Tổ)  ⟵  bản đã lưu
+  function overlay(fresh, saved, keep) {
+    const byId = new Map(fresh.map(r => [r.task_id, r]));
+    (saved || []).forEach(s => {
+      if (s.task_id && byId.has(s.task_id)) Object.assign(byId.get(s.task_id), keep ? Object.fromEntries(keep.map(k => [k, s[k]])) : s);
+      else if (!s.task_id) fresh.push(Object.assign({}, s));
+    });
+    return fresh;
+  }
+  function buildReport(kind, pkey, id, fresh) {
+    const p = R.parse(pkey), n = R.next(p);
+    const pick = kind === 'to' ? (t => t.unit_id === id) : (t => t.owner_id === id);
+    let done = tasksIn(p, pick).map(doneRow), nxt = tasksIn(n, pick).map(nextRow), props = [];
+    const saved = fresh ? null : findReport(kind, pkey, id);
+    if (kind === 'to') {
+      const mem = (db.reports || []).filter(r => r.kind === 'ca_nhan' && r.pkey === pkey && r.unit_id === id);
+      mem.forEach(r => {
+        const nm = dc(r.staff_id), d = r.data || {};
+        overlay(done.filter(x => x.owner_id === r.staff_id), (d.done || []).filter(x => x.task_id), ['st', 'reason', 'fix', 'title', 'time']);
+        overlay(nxt.filter(x => x.owner_id === r.staff_id), (d.next || []).filter(x => x.task_id), ['title', 'start', 'end', 'product']);
+        (d.done || []).filter(x => !x.task_id && x.inc !== false).forEach(x => done.push(Object.assign({}, x, { key: 'm' + Math.random().toString(36).slice(2), owner: nm })));
+        (d.next || []).filter(x => !x.task_id && x.inc !== false).forEach(x => nxt.push(Object.assign({}, x, { key: 'm' + Math.random().toString(36).slice(2), owner: nm })));
+        (d.props || []).filter(x => x.text).forEach(x => props.push({ text: x.text, note: [nm, x.note].filter(Boolean).join(' – ') }));
+      });
+    }
+    const s = staff(kind === 'to' ? null : id);
+    const tt = kind === 'to' ? (db.staff.find(x => x.active && x.role === 'to_truong' && x.unit_id === id) || me) : null;
+    const base = {
+      kind, pkey, id, status: 'nhap', saved: !!saved, updated_at: null,
+      date: iso(today()), role: kind === 'to' ? '' : ((s.title || 'Chuyên viên').split(/[–-]/)[0].trim() || 'Chuyên viên'),
+      signer: kind === 'to' ? tt.full_name : s.full_name, signer_title: kind === 'to' ? `TỔ TRƯỞNG ${up(C.TEAM_SHORT || 'Tổ CTSV')}` : 'Người báo cáo',
+      done, next: nxt, props
+    };
+    if (saved) {
+      const d = saved.data || {};
+      overlay(done, d.done); overlay(nxt, d.next);
+      Object.assign(base, { status: saved.status, saved: true, updated_at: saved.updated_at, props: d.props || [],
+        date: d.date || base.date, signer: d.signer || base.signer, signer_title: d.signer_title || base.signer_title, role: d.role || base.role });
+    }
+    return base;
+  }
+  const up = s => String(s || '').toLocaleUpperCase('vi');
+
+  VIEWS['bao-cao'] = function () {
+    const tu = teamUnits();
+    S.rp = S.rp || { kind: 'ca_nhan', type: '2t', pkey: null, who: me.id, unit: (tu.find(u => u.id === me.unit_id) || tu[0] || {}).id };
+    const st = S.rp;
+    if (st.kind === 'to' && !tu.length) st.kind = 'ca_nhan';
+    const plist = R.listFor(st.type, S.year);
+    if (!st.pkey || !plist.some(p => p.key === st.pkey)) st.pkey = rpDefaultPeriod(st.type).key;
+    const people = rpStaffList(); if (!people.some(s => s.id === st.who)) st.who = me.id;
+    const id = st.kind === 'to' ? st.unit : st.who;
+    if (!RP || RP.kind !== st.kind || RP.pkey !== st.pkey || RP.id !== id || RP._v !== S.rpV) { RP = buildReport(st.kind, st.pkey, id); RP._v = S.rpV; }
+    const canEdit = Perm.canEditReport(me, st.kind === 'to' ? { kind: 'to', unit_id: id } : { kind: 'ca_nhan', staff_id: id, unit_id: staff(id).unit_id }, db);
+    const p = R.parse(st.pkey), n = R.next(p), H = R.headings(st.kind, p), team = st.kind === 'to';
+    const dis = canEdit ? '' : 'disabled';
+    const ta = (sec, i, k, v, ph, rows) => `<textarea ${dis} rows="${rows || 2}" data-rs="${sec}" data-ri="${i}" data-rk="${k}" placeholder="${esc(ph || '')}">${esc(v || '')}</textarea>`;
+    const inp = (sec, i, k, v, ph) => `<input ${dis} type="text" data-rs="${sec}" data-ri="${i}" data-rk="${k}" value="${esc(v || '')}" placeholder="${esc(ph || '')}">`;
+    const chk = (sec, i, v) => `<input ${dis} type="checkbox" data-rs="${sec}" data-ri="${i}" data-rk="inc" ${v !== false ? 'checked' : ''} title="Đưa vào báo cáo">`;
+    const delB = (sec, i, r) => !r.task_id && canEdit ? `<button class="btn sm ghost" data-rdel="${sec}" data-ri="${i}" title="Xóa dòng">✕</button>` : '';
+    const ttl = (sec, i, r) => r.task_id ? `<div class="rp-t"><span class="code">${esc(r.code || '')}</span> ${ta(sec, i, 'title', r.title, '', 2)}</div>` : ta(sec, i, 'title', r.title, 'Nội dung công việc phát sinh…', 2);
+    // Theo dõi nộp báo cáo của cán bộ trong Tổ
+    let track = '';
+    if (team) {
+      const mem = db.staff.filter(s => s.active && s.unit_id === id && db.tasks.some(t => t.owner_id === s.id && t.approval === 'da_duyet'));
+      track = `<div class="card"><h2>Tình hình nộp báo cáo cá nhân – ${esc(R.short(p))}</h2><div class="rp-track">${mem.map(s => {
+        const r = findReport('ca_nhan', st.pkey, s.id); const k = r ? r.status : 'none';
+        return `<button class="rp-mem rp-${k}" data-rview="${s.id}"><b>${esc(s.full_name)}</b><small>${r ? RP_ST[r.status] + ' · ' + fmt(new Date(r.updated_at)) : 'Chưa lập'}</small></button>`;
+      }).join('')}</div><p class="small muted" style="margin:8px 0 0">Nội dung báo cáo Tổ được tổng hợp tự động từ kế hoạch, tiến độ và báo cáo cá nhân của từng cán bộ; Tổ trưởng rà soát, chỉnh sửa rồi xuất Word.</p></div>`;
+    }
+    const doneHead = `<tr><th class="c">✓</th><th>#</th><th>Nội dung công việc</th>${team ? '<th>Phụ trách</th>' : ''}<th>Thời gian triển khai</th><th>Kết quả</th><th>Lý do chưa hoàn thành</th><th>Hướng khắc phục</th><th></th></tr>`;
+    const doneRows = RP.done.map((r, i) => `<tr class="${r.inc === false ? 'off' : ''}"><td class="c">${chk('done', i, r.inc)}</td><td>${i + 1}</td><td>${ttl('done', i, r)}</td>
+      ${team ? `<td>${inp('done', i, 'owner', r.owner)}</td>` : ''}<td>${inp('done', i, 'time', r.time, 'dd/mm/yyyy - dd/mm/yyyy')}</td>
+      <td><select ${dis} data-rs="done" data-ri="${i}" data-rk="st" class="rp-st st-${r.st}">${Object.entries(RST).map(([k, v]) => opt(k, v, r.st)).join('')}</select></td>
+      <td>${ta('done', i, 'reason', r.reason, r.st === 'xong' || r.st === 'tx' ? '' : 'Nêu lý do…')}</td><td>${ta('done', i, 'fix', r.fix, r.st === 'xong' || r.st === 'tx' ? '' : 'Giải pháp, thời hạn khắc phục…')}</td><td>${delB('done', i, r)}</td></tr>`).join('');
+    const nextHead = `<tr><th class="c">✓</th><th>#</th><th>Nội dung công việc</th><th>Thời gian ${team ? 'triển khai' : 'thực hiện'}</th><th>Thời gian hoàn thành</th>${team ? '<th>Cán bộ chủ trì</th><th>Cán bộ phối hợp</th>' : '<th>Dự kiến sản phẩm</th>'}<th></th></tr>`;
+    const nextRows = RP.next.map((r, i) => `<tr class="${r.inc === false ? 'off' : ''}"><td class="c">${chk('next', i, r.inc)}</td><td>${i + 1}</td><td>${ttl('next', i, r)}</td>
+      <td>${inp('next', i, 'start', r.start)}</td><td>${inp('next', i, 'end', r.end)}</td>
+      ${team ? `<td>${inp('next', i, 'owner', r.owner)}</td><td>${ta('next', i, 'collab', r.collab, '', 2)}</td>` : `<td>${ta('next', i, 'product', r.product, 'Sản phẩm dự kiến…', 2)}</td>`}<td>${delB('next', i, r)}</td></tr>`).join('');
+    const propRows = RP.props.map((r, i) => `<tr><td>${i + 1}</td><td>${ta('props', i, 'text', r.text, 'Nội dung đề xuất, kiến nghị…', 2)}</td><td>${ta('props', i, 'note', r.note, '', 2)}</td><td>${canEdit ? `<button class="btn sm ghost" data-rdel="props" data-ri="${i}">✕</button>` : ''}</td></tr>`).join('');
+    const cnt = k => RP.done.filter(r => r.inc !== false && r.st === k).length;
+    const savedInfo = RP.saved ? `${chip(RP.status === 'da_gui' ? 's-xong' : 's-sap_han', RP_ST[RP.status])} <span class="small muted">cập nhật ${RP.updated_at ? fmt(new Date(RP.updated_at)) : ''}</span>` : chip('s-chua', 'Chưa lưu');
+    return `<div class="toolbar rp-bar">
+        <div class="seg">${[['ca_nhan', '📄 Báo cáo cá nhân']].concat(tu.length ? [['to', '🏫 Báo cáo của Tổ']] : []).map(([k, l]) => `<button class="${st.kind === k ? 'on' : ''}" data-rkind="${k}">${l}</button>`).join('')}</div>
+        <select id="rpType">${Object.entries(R.PT).map(([k, v]) => opt(k, 'Kỳ: ' + v.label, st.type)).join('')}</select>
+        <select id="rpKey">${plist.map(x => opt(x.key, R.short(x), st.pkey)).join('')}</select>
+        ${team ? (tu.length > 1 ? `<select id="rpUnit">${tu.map(u => opt(u.id, u.name, st.unit)).join('')}</select>` : '')
+        : (people.length > 1 ? `<select id="rpWho">${people.map(s => opt(s.id, s.full_name, st.who)).join('')}</select>` : '')}
+        <span class="grow"></span>${savedInfo}</div>
+      ${track}
+      <div class="card rp-doc">
+        <div class="rp-title"><div class="small muted">${team ? 'BÁO CÁO CỦA TỔ' : 'BÁO CÁO CÁ NHÂN'}${team ? '' : ' · ' + esc(staff(id).full_name)}</div><b>${esc(H.T1)}</b><b>${esc(H.T2)}</b></div>
+        <div class="rp-sum">${['xong', 'tx', 'dang', 'chua'].map(k => `<span class="rp-n st-${k}"><b>${cnt(k)}</b>${RST[k]}</span>`).join('')}<span class="rp-n"><b>${RP.next.filter(r => r.inc !== false).length}</b>Việc kỳ tới</span></div>
+        <h3>${esc(H.H1)}</h3>
+        <div class="scroll rp-scroll"><table class="t rp-tbl"><thead>${doneHead}</thead><tbody>${doneRows || `<tr><td colspan="9" class="empty">Không có đầu việc trong kỳ</td></tr>`}</tbody></table></div>
+        ${canEdit ? `<button class="btn sm" data-radd="done">＋ Thêm việc phát sinh</button>` : ''}
+        <h3>${esc(H.H2)}</h3>
+        <div class="scroll rp-scroll"><table class="t rp-tbl"><thead>${nextHead}</thead><tbody>${nextRows || `<tr><td colspan="8" class="empty">Chưa có đầu việc trong kỳ tới</td></tr>`}</tbody></table></div>
+        ${canEdit ? `<button class="btn sm" data-radd="next">＋ Thêm nhiệm vụ</button>` : ''}
+        <h3>${team ? esc(H.H3) : 'III. Các đề xuất, kiến nghị'}</h3>
+        <div class="scroll rp-scroll"><table class="t rp-tbl"><thead><tr><th>#</th><th>Nội dung đề xuất, kiến nghị</th><th>Ghi chú</th><th></th></tr></thead><tbody>${propRows || '<tr><td colspan="4" class="empty">Chưa có đề xuất</td></tr>'}</tbody></table></div>
+        ${canEdit ? `<button class="btn sm" data-radd="props">＋ Thêm đề xuất</button>` : ''}
+        <div class="rp-sign">
+          <label class="f"><span>Ngày báo cáo</span><input ${dis} type="date" data-rh="date" value="${esc(RP.date)}"></label>
+          ${team ? `<label class="f"><span>Chức danh ký</span><input ${dis} type="text" data-rh="signer_title" value="${esc(RP.signer_title)}"></label>` : `<label class="f"><span>Chức danh</span><input ${dis} type="text" data-rh="role" value="${esc(RP.role)}"></label>`}
+          <label class="f"><span>Người ký</span><input ${dis} type="text" data-rh="signer" value="${esc(RP.signer)}"></label>
+        </div>
+      </div>
+      <div class="toolbar rp-actions">
+        ${canEdit ? `<button class="btn" data-ract="refresh" title="Lập lại từ kế hoạch & tiến độ (bỏ phần chỉnh sửa chưa lưu)">↺ Lập lại từ dữ liệu</button>
+        <button class="btn" data-ract="save">💾 Lưu nháp</button>
+        <button class="btn pri" data-ract="send">${team ? '✅ Hoàn tất báo cáo Tổ' : '📨 Lưu & gửi Tổ trưởng'}</button>` : `<span class="small muted">Bạn đang xem báo cáo của cán bộ khác (chỉ xem).</span>`}
+        <span class="grow"></span>
+        <button class="btn pri" data-ract="word">⬇️ Xuất Word theo mẫu</button>
+      </div>`;
+  };
+  VIEWS['bao-cao'].after = function () {
+    const v = $('#view'), st = S.rp;
+    const re = () => { S.rpV = (S.rpV || 0) + 1; route(); };
+    const ch = (sel, fn) => { const el = v.querySelector(sel); if (el) el.onchange = e => { fn(e.target.value); RP = null; route(); }; };
+    ch('#rpType', x => { st.type = x; st.pkey = null; }); ch('#rpKey', x => { st.pkey = x; });
+    ch('#rpWho', x => { st.who = x; }); ch('#rpUnit', x => { st.unit = x; });
+    v.querySelectorAll('[data-rkind]').forEach(b => b.onclick = () => { st.kind = b.dataset.rkind; RP = null; route(); });
+    v.querySelectorAll('[data-rview]').forEach(b => b.onclick = () => { st.kind = 'ca_nhan'; st.who = b.dataset.rview; RP = null; route(); });
+    const upd = e => {
+      const el = e.target; if (!el.dataset.rs && !el.dataset.rh) return;
+      if (el.dataset.rh) { RP[el.dataset.rh] = el.value; return; }
+      const row = RP[el.dataset.rs][+el.dataset.ri]; const k = el.dataset.rk;
+      row[k] = el.type === 'checkbox' ? el.checked : el.value;
+      if (k === 'inc') el.closest('tr').classList.toggle('off', !el.checked);
+      if (k === 'st') el.className = 'rp-st st-' + el.value;
+    };
+    v._rpUpd = upd;
+    if (!v._rpBound) { v._rpBound = true; const f = e => v._rpUpd && S.view === 'bao-cao' && v._rpUpd(e); v.addEventListener('input', f); v.addEventListener('change', f); }
+    v.querySelectorAll('[data-radd]').forEach(b => b.onclick = () => {
+      const k = b.dataset.radd, key = 'x' + Math.random().toString(36).slice(2);
+      if (k === 'props') RP.props.push({ text: '', note: '' });
+      else if (k === 'done') RP.done.push({ key, task_id: null, inc: true, title: '', owner: st.kind === 'to' ? '' : '', time: '', st: 'xong', reason: '', fix: '' });
+      else RP.next.push({ key, task_id: null, inc: true, title: '', owner: '', start: '', end: '', product: '', collab: '' });
+      route();
+    });
+    v.querySelectorAll('[data-rdel]').forEach(b => b.onclick = () => { RP[b.dataset.rdel].splice(+b.dataset.ri, 1); route(); });
+    v.querySelectorAll('[data-ract]').forEach(b => b.onclick = () => rpAction(b.dataset.ract));
+    // nhãn cột cho giao diện điện thoại (bảng chuyển thành thẻ)
+    v.querySelectorAll('.rp-tbl').forEach(tb => { const hs = [...tb.querySelectorAll('thead th')].map(h => h.textContent.trim());
+      tb.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => { if (hs[i] && hs[i] !== '#') td.dataset.l = hs[i]; })); });
+  };
+  const rpData = () => ({
+    date: RP.date, signer: RP.signer, signer_title: RP.signer_title, role: RP.role,
+    done: RP.done.map(r => ({ key: r.key, task_id: r.task_id || null, inc: r.inc !== false, title: r.title, owner: r.owner, time: r.time, st: r.st, reason: r.reason, fix: r.fix })),
+    next: RP.next.map(r => ({ key: r.key, task_id: r.task_id || null, inc: r.inc !== false, title: r.title, owner: r.owner, start: r.start, end: r.end, product: r.product, collab: r.collab })),
+    props: RP.props.filter(x => (x.text || '').trim()).map(x => ({ text: x.text, note: x.note }))
+  });
+  async function rpAction(a) {
+    const st = S.rp, team = st.kind === 'to';
+    if (a === 'refresh') {
+      if (!confirm('Lập lại báo cáo từ kế hoạch và tiến độ hiện tại? Phần chỉnh sửa chưa lưu sẽ mất (bản đã lưu không bị xóa cho đến khi bạn bấm Lưu).')) return;
+      RP = buildReport(st.kind, st.pkey, RP.id, true); RP._v = S.rpV; return route();
+    }
+    if (a === 'save' || a === 'send') {
+      const status = a === 'send' ? 'da_gui' : (RP.status === 'da_gui' ? 'da_gui' : 'nhap');
+      const r = { kind: st.kind, pkey: st.pkey, staff_id: team ? me.id : RP.id, unit_id: team ? RP.id : staff(RP.id).unit_id, status, data: rpData() };
+      RP = null;
+      return act(() => store.upsertReport(r), a === 'send' ? (team ? 'Đã hoàn tất báo cáo của Tổ' : 'Đã gửi báo cáo cho Tổ trưởng') : 'Đã lưu bản nháp');
+    }
+    if (a === 'word') {
+      const p = R.parse(st.pkey), H = R.headings(st.kind, p);
+      const done = RP.done.filter(r => r.inc !== false && (r.title || '').trim()), nxt = RP.next.filter(r => r.inc !== false && (r.title || '').trim());
+      const props = RP.props.filter(x => (x.text || '').trim());
+      const why = r => { const s = []; if (r.reason) s.push(r.reason.trim()); return s.join(''); };
+      const fixL = r => r.fix && r.fix.trim() ? 'Hướng khắc phục: ' + r.fix.trim() : '';
+      const slug = s => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      try {
+        if (team) {
+          const a3 = r => r.st === 'chua' || r.st === 'dang' ? [`${RST[r.st]}${why(r) ? ' (' + why(r) + ')' : ''}.`, fixL(r)].filter(Boolean).join('\n') : fixL(r);
+          await R.docx('to', Object.assign({}, H, { DATE: R.hueDate(RP.date), SIGN_TITLE: RP.signer_title, SIGN_NAME: RP.signer,
+            PROPS: props.length ? props.map((x, i) => `${i + 1}. ${x.text.trim()}${x.note ? ' (' + x.note.trim() + ')' : ''}`).join('\n') : '' }), {
+            a: done.map((r, i) => [i + 1, r.title, r.st === 'xong' ? 'X' : r.st === 'tx' ? 'Thường xuyên' : '', a3(r), r.owner]),
+            b: nxt.map((r, i) => [i + 1, r.title, r.start, r.end, r.owner, r.collab])
+          }, `Bao-cao-${slug(C.TEAM_SHORT || 'To')}-${st.pkey.replace(':', '-')}.docx`);
+        } else {
+          const a4 = r => r.st === 'chua' || r.st === 'dang' ? [`${RST[r.st]}${why(r) ? ': ' + why(r) : ''}`, fixL(r)].filter(Boolean).join('\n') : fixL(r);
+          await R.docx('ca_nhan', Object.assign({}, H, { ROLE: RP.role || 'Chuyên viên', NAME: staff(RP.id).full_name, DATE: R.hueDate(RP.date),
+            SIGN: `${RP.signer_title || 'Người báo cáo'}\n\n\n\n${RP.signer || ''}` }), {
+            a: done.map(r => ['', r.title, r.time, r.st === 'xong' ? 'x' : r.st === 'tx' ? 'Thường xuyên' : '', a4(r)]),
+            b: nxt.map(r => ['', r.title, r.start, r.end, r.product]),
+            c: (props.length ? props : [{ text: '' }, { text: '' }]).map((x, i) => [i + 1, x.text, x.note])
+          }, `Bao-cao-ca-nhan-${slug(staff(RP.id).full_name)}-${st.pkey.replace(':', '-')}.docx`);
+        }
+        toast('Đã xuất tệp Word');
+      } catch (e) { console.error(e); toast(e.message || String(e), true); }
+    }
   }
 
   // =================== SỰ KIỆN (ủy quyền) ===================
