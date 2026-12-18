@@ -886,12 +886,12 @@
 
   // =================== TỰ KÊ KHAI VIỆC ĐÃ LÀM (trước phân công VTVL) ===================
   const KK = C.KE_KHAI || null;
-  const KK_RES = { xong: 'Đã hoàn thành', dang: 'Đang thực hiện', chua: 'Chưa hoàn thành' };
+  const KK_RES = { xong: 'Đã hoàn thành', tx: 'Thường xuyên (đang duy trì)', dang: 'Đang thực hiện', chua: 'Chưa hoàn thành' };
   const myKK = (ownerId) => db.tasks.filter(t => t.kind === 'ke_khai' && t.owner_id === (ownerId || me.id)).sort((a, b) => (a.months[0] || 0) - (b.months[0] || 0) || a.title.localeCompare(b.title));
   function kkForm(t) {
     if (!KK) return;
     const isNew = !t, last = t ? Math.max(...t.months) : null, r0 = t ? rec(t, last) : null;
-    const res0 = r0 ? r0.status : 'xong';
+    const res0 = r0 ? (r0.status === 'xong' && t.deadline_text === 'Thường xuyên' ? 'tx' : r0.status) : 'xong';
     const endOf = m => iso(new Date(KK.year, m, 0));
     modal(isNew ? `📝 Kê khai việc đã làm – ${esc(KK.label)}` : 'Sửa việc tự kê khai', `
       <div class="note small" style="margin-bottom:12px">Kê khai các việc anh/chị <b>đã thực hiện từ ${esc(KK.label)}</b> (năm học ${KK.year}–${KK.year + 1}, trước khi phân công vị trí việc làm). Việc kê khai được đưa vào <b>báo cáo giao ban, học kỳ, năm học</b>; không tính vào điểm KPI.</div>
@@ -912,13 +912,14 @@
           const months = [...f.querySelectorAll('[name=m]:checked')].map(x => +x.value).sort((a, b) => a - b);
           if (!f.title.value.trim()) return toast('Nhập tên công việc', true);
           if (!months.length) return toast('Chọn ít nhất một tháng thực hiện', true);
-          const res = f.res.value, lastM = months[months.length - 1];
+          const tx = f.res.value === 'tx', res = tx ? 'xong' : f.res.value, lastM = months[months.length - 1];
           let done = f.done.value || null;
           if (res === 'xong') { if (!done || done > endOf(lastM)) done = endOf(lastM); }
           const o = Object.assign({}, t || {}, {
             year: KK.year, unit_id: t ? t.unit_id : (me.unit_id || (db.units[0] || {}).id), owner_id: t ? t.owner_id : me.id, kind: 'ke_khai', code: 'KK',
             title: f.title.value.trim(), linh_vuc: f.linh_vuc.value, months, due_day: 31, level: 3, kpi_weight: 0, qd_codes: t ? t.qd_codes || [] : [],
             output: f.output.value.trim() || null, collaborators: f.collab.value.trim() || null, approval: 'da_duyet',
+            deadline_text: tx ? 'Thường xuyên' : (t && t.deadline_text !== 'Thường xuyên' ? t.deadline_text : null),
             description: t ? t.description : 'Việc tự kê khai (thực hiện trước khi phân công vị trí việc làm)'
           });
           try {
@@ -946,9 +947,9 @@
     return `<div class="card kk-card"><h2>📝 Việc tự kê khai ${esc(KK.label)} <span class="small muted">(năm học ${KK.year}–${KK.year + 1}, trước phân công vị trí việc làm)</span><span class="sp"></span>
       ${!ownerId || ownerId === me.id ? `<button class="btn pri sm" data-act="kkNew">＋ Kê khai việc đã làm</button>` : ''}</h2>
       ${list.length ? `<table class="t resp"><thead><tr><th>Công việc</th><th>Lĩnh vực</th><th>Tháng</th><th>Kết quả</th><th>Sản phẩm</th></tr></thead><tbody>${list.map(t => {
-        const lm = Math.max(...t.months), r = rec(t, lm), s = r ? r.status : 'chua';
+        const lm = Math.max(...t.months), r = rec(t, lm), s = r ? (r.status === 'xong' && t.deadline_text === 'Thường xuyên' ? 'tx' : r.status) : 'chua';
         return `<tr class="clk" data-act="kkEdit" data-id="${t.id}"><td data-l="Công việc">${esc(t.title)}</td><td data-l="Lĩnh vực">${lvChip(t)}</td><td data-l="Tháng">${t.months.map(m => 'T' + m).join(', ')}</td>
-          <td data-l="Kết quả">${chip(s === 'xong' ? 's-xong' : s === 'dang' ? 's-dang' : 's-tre', KK_RES[s] || s)}</td><td data-l="Sản phẩm" class="small">${esc(t.output || '')}</td></tr>`; }).join('')}</tbody></table>`
+          <td data-l="Kết quả">${chip(s === 'xong' || s === 'tx' ? 's-xong' : s === 'dang' ? 's-dang' : 's-tre', KK_RES[s] || s)}</td><td data-l="Sản phẩm" class="small">${esc(t.output || '')}</td></tr>`; }).join('')}</tbody></table>`
         : `<div class="empty">Chưa kê khai việc nào. Bấm “＋ Kê khai việc đã làm” để ghi lại các việc đã thực hiện từ ${esc(KK.label)} – dùng cho báo cáo giao ban T9–10, T11–12, học kỳ I và năm học.</div>`}</div>`;
   }
 
@@ -994,7 +995,7 @@
     let st = 'dang';
     if (sts.every(s => s === 'xong' || s === 'xong_tre')) st = (t.months || []).length >= 10 ? 'tx' : 'xong';
     else if (sts.some(s => s === 'tre')) st = 'chua';
-    if (t.kind === 'ke_khai') { const ps = tm.map(x => (rec(t, x.m) || {}).status || 'chua'); st = ps.every(v => v === 'xong') ? 'xong' : ps.includes('dang') ? 'dang' : 'chua'; }
+    if (t.kind === 'ke_khai') { const ps = tm.map(x => (rec(t, x.m) || {}).status || 'chua'); st = ps.every(v => v === 'xong') ? (t.deadline_text === 'Thường xuyên' ? 'tx' : 'xong') : ps.includes('dang') ? 'dang' : 'chua'; }
     const notes = st === 'xong' || st === 'tx' ? [] : tm.map(x => rec(t, x.m)).filter(r => r && r.note).map(r => r.note.trim());
     const last = tm[tm.length - 1];
     return { key: t.id, task_id: t.id, code: t.code, inc: true, title: t.title, owner: dc(t.owner_id), owner_id: t.owner_id,
