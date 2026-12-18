@@ -5,8 +5,8 @@
 //  Lưu ý: "anon key" là khóa công khai, được phép để trong mã nguồn; dữ liệu được bảo vệ bằng RLS (schema.sql).
 // =====================================================================
 window.APP_CONFIG = {
-  SUPABASE_URL: '',
-  SUPABASE_ANON_KEY: '',
+  SUPABASE_URL: 'https://hyaezeadsnctmdtsiqfr.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_pEXqO4uvBwdd9Srkfjequw_6tSUFsFp',
   // false: khi chưa có Supabase và không có máy chủ nội bộ thì KHÔNG mở chế độ demo (tránh lộ dữ liệu mẫu trên web)
   ALLOW_DEMO: false,
   ORG_NAME: 'Tổ Công tác sinh viên – Phòng Đào tạo và Công tác sinh viên',
