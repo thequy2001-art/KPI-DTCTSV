@@ -7,7 +7,20 @@
 window.APP_CONFIG = {
   SUPABASE_URL: '',
   SUPABASE_ANON_KEY: '',
-  ORG_NAME: 'Phòng Đào tạo và Công tác sinh viên',
+  // false: khi chưa có Supabase và không có máy chủ nội bộ thì KHÔNG mở chế độ demo (tránh lộ dữ liệu mẫu trên web)
+  ALLOW_DEMO: false,
+  ORG_NAME: 'Tổ Công tác sinh viên – Phòng Đào tạo và Công tác sinh viên',
+  DEPT_NAME: 'PHÒNG ĐÀO TẠO VÀ CÔNG TÁC SINH VIÊN',
+  TEAM_NAME: 'TỔ CÔNG TÁC SINH VIÊN',
+  APP_NAME: 'Hệ thống quản lý và phân công nhiệm vụ',
+  // Hai lĩnh vực trọng tâm của Tổ (việc điều hành chung chỉ hiện ở chế độ "Toàn Tổ")
+  LINH_VUC: {
+    ctsv: { label: 'Công tác sinh viên', short: 'CTSV', icon: '🎓', color: '#209fbd', soft: '#e3f3f7' },
+    ts: { label: 'Tuyển sinh', short: 'Tuyển sinh', icon: '📣', color: '#e0902a', soft: '#fff1d6' },
+    chung: { label: 'Điều hành chung', short: 'Chung', icon: '🧭', color: '#7a6fd0', soft: '#efedfb' }
+  },
+  // Lĩnh vực mặc định theo mã công việc (dùng khi đầu việc chưa lưu trường lĩnh vực)
+  LV_BY_CODE: {"PTP-01": "chung", "PTP-02": "ts", "PTP-03": "ctsv", "PTP-04": "chung", "PTP-05": "chung", "PTP-06": "ctsv", "PTP-07": "chung", "PTP-08": "chung", "PTP-09": "chung", "Q-01": "chung", "Q-02": "ctsv", "Q-03": "ctsv", "Q-04": "ctsv", "Q-05": "ctsv", "Q-06": "ctsv", "Q-07": "ctsv", "Q-08": "ctsv", "Q-09": "ctsv", "Q-10": "ctsv", "Q-11": "ts", "H-01": "ctsv", "H-02": "ctsv", "H-03": "ctsv", "H-04": "ctsv", "H-05": "ctsv", "H-06": "ctsv", "H-07": "ctsv", "H-08": "ctsv", "H-09": "ctsv", "T-01": "ts", "T-02": "ctsv", "T-03": "ctsv", "T-04": "ctsv", "T-05": "ctsv", "T-06": "ctsv", "T-07": "ctsv", "P-01": "ctsv", "P-02": "ctsv", "P-03": "ctsv", "P-04": "ctsv", "P-05": "ctsv", "P-06": "ctsv", "HU-01": "ctsv", "HU-02": "ctsv", "HU-03": "ctsv", "HU-04": "ctsv", "HU-05": "ctsv", "HM-01": "ts", "HM-02": "ts", "HM-03": "ts", "HM-04": "ts", "HM-05": "ts", "HM-06": "ts", "HM-07": "ts", "HM-08": "ts", "HM-09": "ctsv", "TH-01": "ts", "TH-02": "ts", "TH-03": "ts", "TH-04": "ts", "TH-05": "ts", "TH-06": "ts", "TH-07": "ts", "TH-08": "ctsv", "TH-09": "ts", "TH-10": "ctsv", "V-01": "ts", "V-02": "ts"},
   SCHOOL_NAME: 'Trường Đại học Sư phạm, Đại học Huế',
   DEFAULT_YEAR: 2027,
   DUE_SOON_DAYS: 7,

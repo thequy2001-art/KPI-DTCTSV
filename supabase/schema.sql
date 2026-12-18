@@ -1,5 +1,5 @@
 -- =====================================================================
---  HỆ THỐNG QUẢN LÝ CÔNG VIỆC & KPI – PHÒNG ĐÀO TẠO VÀ CÔNG TÁC SINH VIÊN
+--  HỆ THỐNG QUẢN LÝ VÀ PHÂN CÔNG NHIỆM VỤ – TỔ CÔNG TÁC SINH VIÊN, PHÒNG ĐÀO TẠO VÀ CÔNG TÁC SINH VIÊN
 --  Chạy toàn bộ file này trong Supabase > SQL Editor (1 lần), sau đó chạy seed.sql
 --  Phân quyền được kiểm soát tại máy chủ bằng Row Level Security (RLS).
 -- =====================================================================
@@ -45,14 +45,16 @@ create table if not exists tasks (
   due_day int not null default 28 check (due_day between 1 and 31),
   level int not null default 2 check (level between 1 and 3),
   kind text not null default 'dinh_ky' check (kind in ('dinh_ky','dot_xuat','giao_viec')),
-  approval text not null default 'cho_duyet' check (approval in ('cho_duyet','da_duyet','tu_choi')),
+  approval text not null default 'cho_duyet' check (approval in ('cho_duyet','da_duyet','tu_choi','huy')),
   approval_note text,
+  linh_vuc text check (linh_vuc in ('ctsv','ts','chung')),
   start_date date, due_date date,
   created_by uuid references staff(id),
   approved_by uuid references staff(id),
   created_at timestamptz default now(),
   updated_at timestamptz default now()
 );
+alter table tasks add column if not exists linh_vuc text;
 create index if not exists tasks_unit_year on tasks(unit_id, year);
 create index if not exists tasks_owner on tasks(owner_id);
 

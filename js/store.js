@@ -1,10 +1,10 @@
 // =====================================================================
-//  Lớp dữ liệu: DemoStore (localStorage) và CloudStore (Supabase)
+//  Lớp dữ liệu: DemoStore (localStorage), LocalStore (máy chủ nội bộ) và CloudStore (Supabase)
 //  Cả hai dùng chung bộ quy tắc phân quyền Perm (Cloud còn được RLS bảo vệ tại máy chủ)
 // =====================================================================
 (function () {
   const ROLE_LABEL = {
-    truong_phong: 'Trưởng phòng', pho_truong_phong: 'Phó Trưởng phòng', to_truong: 'Tổ trưởng',
+    truong_phong: 'Lãnh đạo phụ trách', pho_truong_phong: 'Phó Trưởng phòng', to_truong: 'Tổ trưởng',
     can_bo: 'Cán bộ', cho_kich_hoat: 'Chờ kích hoạt'
   };
 
@@ -28,6 +28,15 @@
     canCreateIn(u, unitId, db) {
       return Perm.manages(u, unitId, db) || (['to_truong', 'can_bo'].includes(u.role) && u.unit_id === unitId);
     },
+    // ---- Đề xuất điều chỉnh kế hoạch (thêm / sửa / bớt): Cán bộ → Tổ trưởng → Phó TP ----
+    canProposeChange(u, t, db) { return !Perm.manages(u, t.unit_id, db) && (t.owner_id === u.id || (u.role === 'to_truong' && u.unit_id === t.unit_id)); },
+    needsTT(u, unitId, db) { return u.role === 'can_bo' && (db.staff || []).some(s => s.active && s.role === 'to_truong' && s.unit_id === unitId); },
+    canReviewChange(u, c, db) {
+      if (c.status === 'cho_tt') return u.role === 'to_truong' && u.unit_id === c.unit_id && c.created_by !== u.id;
+      if (c.status === 'cho_ptp') return Perm.manages(u, c.unit_id, db);
+      return false;
+    },
+    seesChange(u, c, db) { return c.created_by === u.id || c.owner_id === u.id || Perm.seesUnit(u, c.unit_id, db); },
     isLeader(u) { return u && ['truong_phong', 'pho_truong_phong'].includes(u.role); },
     canManageStaff(u) { return u && u.role === 'truong_phong'; },
     managedUnits(u, db) { return db.units.filter(x => Perm.manages(u, x.id, db)); },
@@ -37,6 +46,9 @@
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID() :
     'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
   const clone = o => JSON.parse(JSON.stringify(o));
+  // Các trường của đầu việc được phép điều chỉnh qua đề xuất
+  const EDITABLE = ['title', 'code', 'kind', 'level', 'kpi_weight', 'owner_id', 'months', 'due_day', 'deadline_text', 'due_date', 'description', 'output', 'collaborators', 'qd_codes', 'schedule', 'duration', 'linh_vuc'];
+  const CH_TYPE = { them: 'Thêm việc', sua: 'Điều chỉnh', bot: 'Bớt việc' };
 
   // ------------------------------------------------------------------
   //  DEMO: toàn bộ dữ liệu nằm trong localStorage của trình duyệt
@@ -48,10 +60,11 @@
       this.all = raw ? JSON.parse(raw) : null;
       // Dữ liệu khởi tạo thay đổi (phiên bản mới) => nạp lại dữ liệu demo gốc
       if (!this.all || this.all.seedVersion !== window.SEED.version) { this.all = this._fresh(); localStorage.removeItem(this.SKEY); this._save(); }
+      this.all.changes = this.all.changes || [];
     }
     _fresh() {
       const s = clone(window.SEED);
-      return { seedVersion: s.version, units: s.units, staff: s.staff, tasks: s.tasks, duties: s.duties, progress: [], reminders: [], settings: { fakeToday: null } };
+      return { seedVersion: s.version, units: s.units, staff: s.staff, tasks: s.tasks, duties: s.duties, progress: [], reminders: [], changes: [], settings: { fakeToday: null } };
     }
     _save() { localStorage.setItem(this.KEY, JSON.stringify(this.all)); }
     reset() { localStorage.removeItem(this.KEY); localStorage.removeItem(this.SKEY); }
@@ -67,6 +80,7 @@
         units: a.units, staff: a.staff, duties: a.duties, tasks,
         progress: a.progress.filter(p => ids.has(p.task_id)),
         reminders: a.reminders.filter(r => r.to_id === u.id || r.from_id === u.id || ids.has(r.task_id)),
+        changes: (a.changes || []).filter(c => Perm.seesChange(u, c, a)),
         settings: a.settings
       });
     }
@@ -142,6 +156,83 @@
       if (r && r.to_id === this.me().id) { r.is_read = true; this._save(); }
     }
     async setSetting(k, v) { this.all.settings[k] = v; this._save(); }
+
+    // ---------- Đề xuất điều chỉnh kế hoạch ----------
+    _notify(toIds, msg, c) {
+      const u = this.me();
+      [...new Set(toIds.filter(x => x && x !== u.id))].forEach(to => this.all.reminders.push({ id: uuid(), task_id: c.task_id || null, change_id: c.id, from_id: u.id, to_id: to, message: msg, is_read: false, created_at: new Date().toISOString() }));
+    }
+    _nextReviewers(c) {
+      const a = this.all;
+      if (c.status === 'cho_tt') return a.staff.filter(s => s.active && s.role === 'to_truong' && s.unit_id === c.unit_id).map(s => s.id);
+      const un = a.units.find(x => x.id === c.unit_id); return un && un.leader_id ? [un.leader_id] : a.staff.filter(s => s.active && s.role === 'truong_phong').map(s => s.id);
+    }
+    _chTitle(c) { const t = this.all.tasks.find(x => x.id === c.task_id); return (c.proposed && c.proposed.title) || (t && t.title) || ''; }
+    _applyChange(c) {
+      const u = this.me(), nowS = new Date().toISOString();
+      if (c.type === 'them') {
+        const t = Object.assign({}, c.proposed, { id: uuid(), unit_id: c.unit_id, approval: 'da_duyet', approval_note: null, created_by: c.created_by, approved_by: u.id, created_at: nowS });
+        this.all.tasks.push(t); c.task_id = t.id; return;
+      }
+      const t = this.all.tasks.find(x => x.id === c.task_id); if (!t) this._deny('Đầu việc không còn tồn tại');
+      if (c.type === 'bot') { t.approval = 'huy'; t.approval_note = 'Bớt theo đề xuất' + (c.reason ? ': ' + c.reason : ''); t.updated_at = nowS; return; }
+      EDITABLE.forEach(k => { if (c.proposed && k in c.proposed) t[k] = c.proposed[k]; });
+      t.updated_at = nowS; t.approved_by = u.id;
+    }
+    async addChange(c) {
+      const u = this.me(), a = this.all;
+      c.type = ['them', 'sua', 'bot'].includes(c.type) ? c.type : 'them';
+      if (c.type === 'them') {
+        if (!c.proposed) this._deny('Thiếu nội dung đề xuất');
+        if (!Perm.canCreateIn(u, c.unit_id, a)) this._deny();
+        if (u.role === 'can_bo' && c.proposed.owner_id !== u.id) this._deny('Cán bộ chỉ đề xuất việc cho chính mình');
+        c.task_id = null; c.owner_id = c.proposed.owner_id; c.year = c.proposed.year;
+      } else {
+        const t = a.tasks.find(x => x.id === c.task_id);
+        if (!t || t.approval !== 'da_duyet') this._deny('Không tìm thấy đầu việc đang thực hiện');
+        if (!Perm.canProposeChange(u, t, a)) this._deny();
+        if (a.changes.some(x => x.task_id === t.id && ['cho_tt', 'cho_ptp'].includes(x.status))) this._deny('Đầu việc này đang có một đề xuất chờ duyệt');
+        c.unit_id = t.unit_id; c.owner_id = t.owner_id; c.year = t.year;
+        c.before = {}; EDITABLE.forEach(k => { c.before[k] = t[k] == null ? null : JSON.parse(JSON.stringify(t[k])); });
+        if (c.type === 'bot') c.proposed = null;
+        else if (u.role === 'can_bo') c.proposed.owner_id = t.owner_id;
+      }
+      Object.assign(c, { id: uuid(), created_by: u.id, created_at: new Date().toISOString() });
+      if (Perm.manages(u, c.unit_id, a)) {               // Lãnh đạo tự điều chỉnh: áp dụng ngay
+        this._applyChange(c); c.status = 'da_duyet'; c.ptp_by = u.id; c.ptp_at = c.created_at;
+      } else {
+        c.status = Perm.needsTT(u, c.unit_id, a) ? 'cho_tt' : 'cho_ptp';
+        this._notify(this._nextReviewers(c), `${u.full_name} đề xuất ${CH_TYPE[c.type].toLowerCase()} "${this._chTitle(c)}" – chờ ${c.status === 'cho_tt' ? 'Tổ trưởng' : 'Phó Trưởng phòng'} duyệt.`, c);
+      }
+      a.changes.push(c); this._save(); return clone(c);
+    }
+    async reviewChange(id, ok, note, patch) {
+      const u = this.me(), a = this.all, c = a.changes.find(x => x.id === id);
+      if (!c || !Perm.canReviewChange(u, c, a)) this._deny();
+      const nowS = new Date().toISOString(), lvl = c.status === 'cho_tt' ? 'tt' : 'ptp', who = lvl === 'tt' ? 'Tổ trưởng' : 'Phó Trưởng phòng';
+      c[lvl + '_by'] = u.id; c[lvl + '_at'] = nowS; c[lvl + '_note'] = note || null;
+      const title = this._chTitle(c), kind = CH_TYPE[c.type].toLowerCase();
+      if (!ok) {
+        c.status = 'tu_choi';
+        this._notify([c.created_by, c.owner_id], `${who} ${u.full_name} KHÔNG DUYỆT đề xuất ${kind} "${title}"${note ? '. Lý do: ' + note : ''}.`, c);
+      } else if (lvl === 'tt') {
+        c.status = 'cho_ptp';
+        this._notify(this._nextReviewers(c), `Tổ trưởng ${u.full_name} đã duyệt đề xuất ${kind} "${title}" của ${(a.staff.find(s => s.id === c.created_by) || {}).full_name || ''} – chờ Phó TP duyệt.`, c);
+        this._notify([c.created_by], `Tổ trưởng đã duyệt đề xuất ${kind} "${title}", đang chờ Phó Trưởng phòng duyệt.`, c);
+      } else {
+        if (patch && c.proposed && patch.kpi_weight != null && patch.kpi_weight !== '') c.proposed.kpi_weight = Math.max(0, Math.min(100, +patch.kpi_weight || 0));
+        this._applyChange(c); c.status = 'da_duyet';
+        this._notify([c.created_by, c.owner_id], `Phó TP ${u.full_name} đã DUYỆT đề xuất ${kind} "${title}". Kế hoạch đã được cập nhật.${note ? ' Ghi chú: ' + note : ''}`, c);
+      }
+      this._save(); return clone(c);
+    }
+    async cancelChange(id) {
+      const u = this.me(), c = this.all.changes.find(x => x.id === id);
+      if (!c || c.created_by !== u.id || !['cho_tt', 'cho_ptp'].includes(c.status)) this._deny('Chỉ người đề xuất được rút đề xuất đang chờ duyệt');
+      this.all.changes = this.all.changes.filter(x => x.id !== id);
+      this.all.reminders = this.all.reminders.filter(r => r.change_id !== id);
+      this._save();
+    }
   }
 
   // ------------------------------------------------------------------
@@ -189,7 +280,7 @@
     async load() {
       const [units, staff, tasks, progress, reminders, duties] = await Promise.all([
         this._all('units'), this._all('staff'), this._all('tasks'), this._all('progress'), this._all('reminders'), this._all('qd_duties', 'sort')]);
-      return { units, staff, tasks, progress, reminders, duties, settings: {} };
+      return { units, staff, tasks, progress, reminders, duties, changes: [], settings: {} };
     }
     _chk(r) { if (r.error) throw new Error(r.error.message); return r.data; }
     async upsertTask(t) {
@@ -213,7 +304,58 @@
     async addReminder(r) { r.from_id = this.me().id; this._chk(await this.sb.from('reminders').insert(r)); }
     async markRead(id) { this._chk(await this.sb.from('reminders').update({ is_read: true }).eq('id', id)); }
     async setSetting() { }
+    async addChange() { throw new Error('Đề xuất điều chỉnh kế hoạch chưa hỗ trợ ở chế độ Supabase – hãy dùng máy chủ nội bộ'); }
+    async reviewChange() { return this.addChange(); }
+    async cancelChange() { return this.addChange(); }
   }
 
-  window.KPI = { Perm, ROLE_LABEL, DemoStore, CloudStore, uuid };
+  // ------------------------------------------------------------------
+  //  LOCAL: máy chủ nội bộ (server/server.js) – dữ liệu tập trung trên máy chủ của Phòng
+  // ------------------------------------------------------------------
+  class LocalStore {
+    constructor() { this.mode = 'local'; this.TK = 'kpi_dtctsv_token'; this._me = null; }
+    static async detect() {
+      if (location.protocol === 'file:') return false;
+      try {
+        const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 3000);
+        const r = await fetch('api/ping', { cache: 'no-store', signal: ctl.signal }); clearTimeout(tm);
+        if (!r.ok) return false; const j = await r.json(); return !!j && j.app === 'kpi-dtctsv';
+      } catch (e) { return false; }
+    }
+    async _post(path, body) {
+      const tok = localStorage.getItem(this.TK); const h = { 'Content-Type': 'application/json' };
+      if (tok) h.Authorization = 'Bearer ' + tok;
+      let r;
+      try { r = await fetch('api/' + path, { method: 'POST', headers: h, body: JSON.stringify(body || {}) }); }
+      catch (e) { throw new Error('Không kết nối được máy chủ KPI – kiểm tra máy chủ đã bật và cùng mạng'); }
+      const j = await r.json().catch(() => ({ error: 'Máy chủ phản hồi không hợp lệ (' + r.status + ')' }));
+      if (r.status === 401 && path === 'call') { localStorage.removeItem(this.TK); this._me = null; setTimeout(() => location.reload(), 1500); }
+      if (!r.ok || j.error) throw new Error(j.error || ('Lỗi ' + r.status));
+      return j.result;
+    }
+    call(op, ...args) { return this._post('call', { op, args }); }
+    async init() { if (localStorage.getItem(this.TK)) { try { this._me = await this.call('me'); } catch (e) { this._me = null; } } }
+    me() { return this._me && this._me.active ? this._me : null; }
+    mustChange() { return !!(this._me && this._me.must_change); }
+    async login(username, password) { const r = await this._post('login', { username, password }); localStorage.setItem(this.TK, r.token); this._me = r.me; return this.me(); }
+    async logout() { try { await this._post('logout'); } catch (e) { } localStorage.removeItem(this.TK); this._me = null; }
+    async load() { const d = await this.call('load'); this._me = d.me; delete d.me; d.settings = d.settings || {}; d.changes = d.changes || []; return d; }
+    upsertTask(t) { return this.call('upsertTask', t); }
+    deleteTask(id) { return this.call('deleteTask', id); }
+    upsertProgress(p) { return this.call('upsertProgress', p); }
+    upsertStaff(s) { return this.call('upsertStaff', s); }
+    deleteStaff(id) { return this.call('deleteStaff', id); }
+    upsertUnit(u) { return this.call('upsertUnit', u); }
+    upsertDuty(d) { return this.call('upsertDuty', d); }
+    addReminder(r) { return this.call('addReminder', r); }
+    markRead(id) { return this.call('markRead', id); }
+    resetStaffPassword(id) { return this.call('resetPassword', id); }
+    addChange(c) { return this.call('addChange', c); }
+    reviewChange(id, ok, note, patch) { return this.call('reviewChange', id, ok, note, patch); }
+    cancelChange(id) { return this.call('cancelChange', id); }
+    async updatePassword(pw, oldPw) { this._me = await this.call('changePassword', oldPw, pw); }
+    async setSetting() { }
+  }
+
+  window.KPI = { Perm, ROLE_LABEL, DemoStore, CloudStore, LocalStore, uuid, EDITABLE, CH_TYPE };
 })();
