@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="img/favicon.png" type="image/png">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
-<link rel="stylesheet" href="fonts/fonts.css?v=20261218c">
+<link rel="stylesheet" href="fonts/fonts.css?v=20261218d">
 <style>
 /* =====================================================================
    GIAO DIỆN DASHBOARD – Tổ Công tác sinh viên & Tuyển sinh
@@ -255,7 +255,8 @@ table.plan a,.list a{text-decoration:none;color:var(--ink)}table.plan a:hover{co
 @media (max-width: 900px){ .lg{grid-template-columns:1fr} .circ.c1{width:160px;height:160px;right:-50px;top:40px} .circ.c2{display:none} }
 @media (max-width: 860px){
   #app{grid-template-columns:1fr}
-  #side{position:fixed;left:0;top:0;bottom:0;width:272px;z-index:90;transform:translateX(-100%);transition:transform .2s}
+  #side{position:fixed;left:0;top:0;bottom:0;height:auto;max-height:100dvh;width:272px;z-index:90;transform:translateX(-100%);transition:transform .2s;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding-top:calc(14px + env(safe-area-inset-top));padding-bottom:calc(40px + env(safe-area-inset-bottom))}
+  #side .brand img{width:60px;height:60px}#side .brand{gap:6px;padding-bottom:12px}#side nav a{padding:8px 10px;margin:2px 0}
   #side.open{transform:none;box-shadow:0 0 0 100vmax rgba(15,62,77,.4)}
   #menuBtn{display:inline-flex}
   #top h1{visibility:visible;font-size:15px}
@@ -301,12 +302,12 @@ table.plan a,.list a{text-decoration:none;color:var(--ink)}table.plan a:hover{co
 <div id="modal" class="hidden"><div class="box"></div></div>
 <div id="toast" class="hidden"></div>
 
-<script src="js/config.js?v=20261218c"></script>
-<script src="js/seed.js?v=20261218c"></script>
+<script src="js/config.js?v=20261218d"></script>
+<script src="js/seed.js?v=20261218d"></script>
 <script>
   if (window.APP_CONFIG.SUPABASE_URL) document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"><\/script>');
 </script>
-<script src="js/store.js?v=20261218c"></script>
-<script src="js/app.js?v=20261218c"></script>
+<script src="js/store.js?v=20261218d"></script>
+<script src="js/app.js?v=20261218d"></script>
 </body>
 </html>
