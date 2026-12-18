@@ -216,3 +216,8 @@ create policy rem_i on reminders for insert with check (from_id = app_me()
   and exists (select 1 from tasks t where t.id = task_id and app_reminds_unit(t.unit_id)));
 drop policy if exists rem_u on reminders;
 create policy rem_u on reminders for update using (to_id = app_me());
+
+-- ---------- CẤP QUYỀN TRUY CẬP API (dữ liệu vẫn được bảo vệ bằng RLS ở trên) ----------
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant execute on all functions in schema public to anon, authenticated;
