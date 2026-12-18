@@ -956,18 +956,17 @@
   }
   function loginShell(panel) {
     const L = $('#login');
-    L.innerHTML = `<div class="lg">
-      <section class="lg-hero">
-        <div class="lg-top lg-brand"><img src="img/logo.png" alt="Logo Trường Đại học Sư phạm, Đại học Huế"><div><b>${esc(C.DEPT_NAME)}</b><span>${esc(C.TEAM_NAME)}</span></div></div>
-        <span class="pill coral">✦ CÔNG TÁC SINH VIÊN · TUYỂN SINH · ${S.year}</span>
-        <h1>Hệ thống quản lý <mark class="hl-butter">và phân công nhiệm vụ</mark></h1>
-        <div class="lg-rule"><span>${esc(C.SCHOOL_NAME.toUpperCase())}</span></div>
-        <p>${esc(C.ORG_NAME)}: bức tranh công việc 12 tháng của hai lĩnh vực Công tác sinh viên và Tuyển sinh (ai phụ trách, tiến độ đến đâu, việc nào sắp đến hạn) và điểm KPI của từng cán bộ.</p>
-        <div class="lg-stats"><div><b>12</b><span>Tháng kế hoạch</span></div><div><b>2</b><span>Lĩnh vực trọng tâm</span></div></div>
-        <div class="lg-chips"><span class="pill coral">Kế hoạch 12 tháng</span><span class="pill butter">Tháng / tuần</span><span class="pill sage">Chấm điểm KPI</span><span class="pill sky">Nhắc việc</span><span class="pill">QĐ 3269</span></div>
-        <i class="circ c1"></i><i class="circ c2"></i>
-      </section>
-      <section class="lg-panel">${panel}</section></div>`;
+    L.innerHTML = `<div class="lg2">
+      <div class="lg2-head"><h1>HỆ THỐNG QUẢN LÝ VÀ PHÂN CÔNG NHIỆM VỤ</h1><h2>${esc(C.SCHOOL_NAME.toUpperCase())}</h2></div>
+      <div class="lg2-card">
+        <img class="lg2-logo" src="img/logo.png" alt="Logo Trường Đại học Sư phạm, Đại học Huế">
+        <div class="lg2-t">Tổ Công tác sinh viên <span>${S.year}</span></div>
+        <div class="lg2-s">${esc(C.DEPT_NAME)}</div>
+        <div class="lg2-lv"><span class="chip lvc lv-ctsv">🎓 Công tác sinh viên</span><span class="chip lvc lv-ts">📣 Tuyển sinh</span></div>
+        <section class="lg2-panel">${panel}</section>
+      </div>
+      ${C.FOOTER_HTML || ''}
+    </div>`;
   }
   const bigBtn = txt => `<button class="btn cta">${txt} <span>→</span></button>`;
   function loginScreen(msg) {
